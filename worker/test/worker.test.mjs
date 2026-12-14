@@ -2413,6 +2413,16 @@ await t("r5 legacy /inventory returns [] when wh-medical is inactive", async () 
     assert.equal(r.status, 503); assert.equal((await r.json()).ok, false);
     await settle(); assert.equal(alerts().length, n, "health failures are for the uptime monitor, not alert emails");
   });
+  await t("alerts: HEAD /health (UptimeRobot free plan) gets the same status as GET, with no body", async () => {
+    let r = await call("/health", { method: "HEAD" });
+    assert.equal(r.status, 200); assert.equal(await r.text(), ""); assert.equal(r.headers.get("Cache-Control"), "no-store");
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
+    dbFail = () => true;
+    r = await call("/health", { method: "HEAD" }); dbFail = null;
+    assert.equal(r.status, 503); assert.equal(await r.text(), "");
+    r = await call("/inventory", { method: "HEAD" });
+    assert.equal(r.status, 404, "only /health answers HEAD");
+  });
   const base = { gemach: A.slug, name: "Failing Person", phone: "516-555-9999", email: "fp@example.com", preferredContact: "Phone", itemsRequested: ["recTYPEA000000002"], neededFrom: SOON, notes: "please call" };
   await t("alerts: failed request save emails the person's details (every time, not throttled)", async () => {
     const n = alerts().length;

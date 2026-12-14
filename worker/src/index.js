@@ -31,7 +31,8 @@
  *   POST /public/event {kind, …} — item photos opened / checked, browser errors, "couldn't load" (events.js); always 204.
  *   GET /admin/network/traffic?days=1|3|7|30|90|365[&fresh=1] (Network Admin): Cloudflare visitors + errors (traffic.js).
  *   Stats:   GET /admin/stats?days=30|90|365 — per-gemach request/loan/inventory stats for the Dashboard.
- *   Health:  GET /health — checks the database answers; 200 {ok:true} or 503 (for uptime monitors).
+ *   Health:  GET or HEAD /health — checks the database answers; 200 {ok:true} or 503 (for uptime monitors;
+ *            UptimeRobot's free plan only sends HEAD, which gets the same status and headers with no body).
  *   Public:  GET /inventory (legacy, wh-medical only), GET /public/directory,
  *            GET /public/gemach/:slug, GET /public/meta/:slug[?item=] (name/tagline/logo, and a shared item, for link previews), GET /public/contact/:slug (encoded phone/email/WhatsApp — kept out of the
  *            directory and page payloads against scraping), POST /submit-request (rejected for Directory, Info-only and Coming-soon gemachs)
@@ -133,7 +134,7 @@ export default {
     const isPublicGet = method === "GET" && (path === "/inventory" || path.startsWith("/public/"));
     // Anonymous endpoints answer any origin (public site, Pages previews, embeds).
     const isSubmit = method === "POST" && path === "/submit-request";
-    const isPublicRoute = isPublicGet || isSubmit || (method === "GET" && path === "/health") || (method === "POST" && path === "/public/search-log")
+    const isPublicRoute = isPublicGet || isSubmit || ((method === "GET" || method === "HEAD") && path === "/health") || (method === "POST" && path === "/public/search-log")
       || (method === "POST" && path === "/public/event") || (method === "POST" && path.startsWith("/public/manage/"));
 
     if (method === "OPTIONS") return withCors(new Response(null, { status: 204 }), request, path === "/inventory" || path.startsWith("/public/") || path === "/submit-request");
@@ -212,6 +213,10 @@ async function route(request, env, ctx, url, path, method, db = makeDb(env)) {
   // Public endpoints
   let m0;
   if (method === "GET"  && path === "/health")           return handleHealth(db, env, request);
+  if (method === "HEAD" && path === "/health") {
+    const h = await handleHealth(db, env, request);
+    return new Response(null, { status: h.status, headers: h.headers });
+  }
   if (method === "GET"  && path === "/inventory")        return handleLegacyInventory(db);
   if (method === "GET"  && path === "/public/directory") return handleDirectory(db, env, ctx);
   if (method === "GET"  && path.startsWith("/public/meta/")) return handlePublicMeta(db, env, ctx, safeDecode(path.slice("/public/meta/".length)), url.searchParams.get("item"));
