@@ -130,9 +130,11 @@ const call = async (path, init = {}) => {
 
 // Independent JWT signer (same algorithm) to prove compatibility with the worker's verifier
 const b64u = bytes => Buffer.from(bytes).toString("base64url");
+// Test tokens last an hour: Cloudflare's build machine can take over a minute to run this suite, and a
+// 60-second token made the last tests fail with 401 there (Workers Builds blocked the deploy, Nov 22 – Dec 14 2026).
 async function sign(payload) {
   const h = b64u(new TextEncoder().encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
-  const b = b64u(new TextEncoder().encode(JSON.stringify({ iat: Date.now(), ...payload, exp: Date.now() + 60000 })));
+  const b = b64u(new TextEncoder().encode(JSON.stringify({ iat: Date.now(), ...payload, exp: Date.now() + 3600000 })));
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.GEMACH_JWT), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${h}.${b}`));
   return `${h}.${b}.${b64u(new Uint8Array(sig))}`;
