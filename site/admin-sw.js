@@ -55,13 +55,21 @@ function handOver(win, url, ms = 1500) {
 // Firefox lets a service worker open or focus a window only within ~1 s of the click
 // (dom.serviceWorkers.disable_open_click_delay); later, openWindow() is refused and nothing opens.
 // So on Firefox wait less for the page's answer, leaving time for the fallbacks.
-const IS_FIREFOX = /Firefox\//.test((self.navigator && self.navigator.userAgent) || "");
+const UA = (self.navigator && self.navigator.userAgent) || "";
+const IS_FIREFOX = /Firefox\//.test(UA);
 const ANSWER_WAIT_MS = IS_FIREFOX ? 500 : 1500;
+// Firefox for Android: focus() brings Firefox forward but stays on whichever tab was last viewed,
+// so the admin tab (and the request) never shows, even when it got the link. Open the link in a
+// tab of its own instead, which Firefox does switch to; the usual path is only the fallback.
+const IS_FIREFOX_ANDROID = IS_FIREFOX && /Android/.test(UA);
 
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   const url = adminUrl(event.notification.data && event.notification.data.url);
   event.waitUntil((async () => {
+    if (IS_FIREFOX_ANDROID) {
+      try { await self.clients.openWindow(url); return; } catch (e) { /* refused: try the open admin tab below */ }
+    }
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const win = wins.find(w => { try { return new URL(w.url).pathname.startsWith("/admin"); } catch (e) { return false; } });
     if (win) {

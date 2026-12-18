@@ -277,4 +277,36 @@ const openBell = async page => { await page.click("#btn-bell"); await page.waitF
   ok(!threw, "SW: a refused openWindow is caught");
 }
 
+// 8. Firefox for Android: focus() doesn't switch tabs there, so a tap opens the link in its own tab
+//    even when an admin tab is open; the open tab is only used if Firefox refuses the new one.
+{
+  const vm = await import("node:vm");
+  const code = fs.readFileSync(new URL("../../site/admin-sw.js", import.meta.url), "utf8");
+  const handlers = {}, opened = [], posted = [];
+  let windows = [], refuse = false, focused = 0;
+  const self = {
+    location: { origin: "https://whgemachs.org" },
+    addEventListener: (t, fn) => { handlers[t] = fn; },
+    skipWaiting() {},
+    clients: { claim: async () => {}, matchAll: async () => windows,
+      openWindow: async u => { if (refuse) throw new TypeError("Not allowed to open a window."); opened.push(u); return {}; } },
+    registration: { showNotification: async () => {} },
+    navigator: { userAgent: "Mozilla/5.0 (Android 14; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0" },
+  };
+  vm.runInNewContext(code, { self, URL, Promise, Date, console: { warn() {}, log() {} }, MessageChannel, setTimeout });
+  const run = async ev => { let p; handlers.notificationclick({ ...ev, waitUntil: x => { p = x; } }); await p; };
+  const clickEv = url => ({ notification: { data: { url }, close() {} } });
+  windows = [{ url: "https://whgemachs.org/admin", focus: async () => { focused++; }, postMessage: (m, ports) => { posted.push(m); ports[0].postMessage("ok"); } }];
+  await run(clickEv("/admin?g=wh-medical&tab=requests&req=recA"));
+  ok(opened.length === 1 && opened[0] === "/admin?g=wh-medical&tab=requests&req=recA" && focused === 0 && posted.length === 0,
+    "SW (Firefox Android): admin open → still opens the request in its own tab, doesn't just focus the old one");
+  windows = [];
+  await run(clickEv("/admin?tab=requests"));
+  ok(opened.length === 2 && opened[1] === "/admin?tab=requests", "SW (Firefox Android): admin closed → opens the link once");
+  refuse = true;
+  windows = [{ url: "https://whgemachs.org/admin", focus: async () => { focused++; }, postMessage: (m, ports) => { posted.push(m); ports[0].postMessage("ok"); } }];
+  await run(clickEv("/admin?tab=loans"));
+  ok(focused === 1 && posted.at(-1)?.url === "/admin?tab=loans", "SW (Firefox Android): new tab refused → falls back to the open admin tab");
+}
+
 await browser.close();
